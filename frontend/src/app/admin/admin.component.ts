@@ -27,7 +27,6 @@ export class AdminComponent implements OnInit, OnDestroy {
   isUploading = false;
   isLoadingDocuments = false;
   errorText = '';
-  private readonly storageKey = 'ai_recipe_admin_documents';
 
   private readonly destroy$ = new Subject<void>();
   private readonly pollStopMap = new Map<string, Subject<void>>();
@@ -38,7 +37,6 @@ export class AdminComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    this.restoreDocuments();
     this.loadDocuments();
   }
 
@@ -91,7 +89,6 @@ export class AdminComponent implements OnInit, OnDestroy {
     this.adminService.deleteDocument(doc.name).subscribe({
       next: () => {
         this.documents = this.documents.filter((_, i) => i !== index);
-        this.persistDocuments();
       },
       error: (error: unknown) => {
         this.errorText = this.toErrorText('Delete request failed', error);
@@ -109,12 +106,12 @@ export class AdminComponent implements OnInit, OnDestroy {
 
   private loadDocuments(): void {
     this.isLoadingDocuments = true;
-    this.adminService.listDocuments(false).pipe(takeUntil(this.destroy$)).subscribe({
+    // Avoid expensive full scans during normal page load to prevent request timeouts.
+    this.adminService.listDocuments(false, 5).pipe(takeUntil(this.destroy$)).subscribe({
       next: (response: DocumentsResponse) => {
         const nextDocuments = this.mapDocuments(response);
         if (!this.isSameDocuments(this.documents, nextDocuments)) {
           this.documents = nextDocuments;
-          this.persistDocuments();
         }
         this.isLoadingDocuments = false;
       },
@@ -178,7 +175,6 @@ export class AdminComponent implements OnInit, OnDestroy {
       },
       ...this.documents
     ];
-    this.persistDocuments();
   }
 
   private mapDocuments(response: DocumentsResponse): AdminDocument[] {
@@ -213,43 +209,11 @@ export class AdminComponent implements OnInit, OnDestroy {
     return true;
   }
 
-  private persistDocuments(): void {
-    localStorage.setItem(this.storageKey, JSON.stringify(this.documents));
-  }
-
-  private restoreDocuments(): void {
-    const raw = localStorage.getItem(this.storageKey);
-    if (!raw) return;
-
-    try {
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return;
-
-      this.documents = parsed
-        .filter((item) => {
-          const validStatus = item?.status === 'ready' || item?.status === 'processing';
-          return (
-            typeof item?.name === 'string' &&
-            typeof item?.size === 'string' &&
-            (typeof item?.pages === 'string' || typeof item?.pages === 'number') &&
-            typeof item?.date === 'string' &&
-            validStatus
-          );
-        })
-        .map((item) => ({
-          name: item.name,
-          size: item.size,
-          pages: item.pages,
-          date: item.date,
-          status: item.status as 'ready' | 'processing'
-        }));
-    } catch {
-      localStorage.removeItem(this.storageKey);
-    }
-  }
-
   private toErrorText(prefix: string, error: unknown): string {
     const err = error as HttpErrorResponse | undefined;
+    if ((error as { name?: string })?.name === 'TimeoutError') {
+      return `${prefix}: Request timed out while listing documents. Try again or reduce scan size.`;
+    }
     const backendMessage =
       typeof err?.error?.error === 'string' ? err.error.error : undefined;
     const fallback = typeof err?.message === 'string' ? err.message : 'Unknown error';

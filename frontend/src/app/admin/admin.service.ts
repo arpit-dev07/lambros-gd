@@ -2,6 +2,8 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { catchError } from 'rxjs/operators';
+import { timeout } from 'rxjs/operators';
+import { API_ENDPOINTS } from '../core/api-endpoints';
 
 export interface DocumentInfo {
     sourceFile: string;
@@ -53,7 +55,7 @@ export interface DeleteResponse {
     providedIn: 'root'
 })
 export class AdminService {
-    private readonly apiUrl = '/api/admin';
+    private readonly apiUrl = API_ENDPOINTS.adminBaseUrl;
 
     constructor(private http: HttpClient) { }
 
@@ -73,12 +75,14 @@ export class AdminService {
         return this.http.get<IngestionJob>(`${this.apiUrl}/jobs/${jobId}`);
     }
 
-    /** List all documents from Pinecone */
-    listDocuments(scanAll = false): Observable<DocumentsResponse> {
-        const scanPages = scanAll ? 8 : 4;
+    /** List documents using /api/admin/documents?scanAll=...&scanPages=... */
+    listDocuments(scanAll = false, scanPages = 5): Observable<DocumentsResponse> {
+        const safeScanPages = Number.isFinite(scanPages)
+            ? Math.max(1, Math.min(500, Math.trunc(scanPages)))
+            : 5;
         return this.http.get<DocumentsResponse>(
-            `${this.apiUrl}/documents?scanAll=${scanAll}&scanPages=${scanPages}`
-        );
+            `${this.apiUrl}/documents?scanAll=${scanAll}&scanPages=${safeScanPages}`
+        ).pipe(timeout(60000));
     }
 
     /** Delete a document by sourceFile name */

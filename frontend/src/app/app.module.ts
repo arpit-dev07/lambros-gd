@@ -8,13 +8,17 @@ import { AppComponent } from './app.component';
 import { LandingComponent } from './landing/landing.component';
 import { AdminComponent } from './admin/admin.component';
 import { ChatComponent } from './chat/chat.component';
+import { UserLoginComponent } from './user-login/user-login.component';
+import { AdminLoginComponent } from './admin-login/admin-login.component';
 
 @NgModule({
   declarations: [
     AppComponent,
     LandingComponent,
     AdminComponent,
-    ChatComponent
+    ChatComponent,
+    UserLoginComponent,
+    AdminLoginComponent
   ],
   imports: [
     BrowserModule,

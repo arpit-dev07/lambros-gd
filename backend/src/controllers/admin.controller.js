@@ -1,4 +1,3 @@
-
 import { extractTextFromPDF } from "../services/pdf.service.js";
 import { splitText } from "../services/splitText.js";
 import { createEmbeddings } from "../services/embedding.service.js";
@@ -227,10 +226,12 @@ export const listDocuments = async (req, res) => {
       ? Math.min(500, Math.max(1, Math.trunc(maxPagesNum)))
       : 200;
 
-    const scanPages = scanAll
-      ? maxPages
-      : Number.isFinite(scanPagesNum)
-        ? Math.min(maxPages, Math.max(1, Math.trunc(scanPagesNum)))
+    // Always honor explicit scanPages from query, including when scanAll=true.
+    // This allows requests like /api/admin/documents?scanAll=true&scanPages=5.
+    const scanPages = Number.isFinite(scanPagesNum)
+      ? Math.min(maxPages, Math.max(1, Math.trunc(scanPagesNum)))
+      : scanAll
+        ? maxPages
         : 5;
 
     const cacheable = !initialPaginationToken && !forceRefresh;

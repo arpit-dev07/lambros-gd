@@ -1,4 +1,5 @@
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChatService, ChatResponse } from './chat.service';
 
 export interface ChatMessage {
@@ -17,13 +18,11 @@ export class ChatComponent implements OnInit, OnDestroy {
   messages: ChatMessage[] = [];
   userInput = '';
   isLoading = false;
-  private readonly storageKey = 'ai_recipe_chat_messages';
   private streamTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(private chatService: ChatService) { }
 
   ngOnInit(): void {
-    this.restoreMessages();
     this.scrollToBottom();
   }
 
@@ -36,7 +35,6 @@ export class ChatComponent implements OnInit, OnDestroy {
     if (!text || this.isLoading) return;
 
     this.messages.push({ role: 'user', text });
-    this.persistMessages();
     this.userInput = '';
     this.isLoading = true;
     this.scrollToBottom();
@@ -49,10 +47,9 @@ export class ChatComponent implements OnInit, OnDestroy {
       next: (response: ChatResponse) => {
         this.streamAIMessage(response.answer, aiMessage);
       },
-      error: () => {
+      error: (err: HttpErrorResponse) => {
         aiMessage.isStreaming = false;
-        aiMessage.text = 'Sorry, something went wrong. Make sure the backend API is reachable at /api/chat.';
-        this.persistMessages();
+        aiMessage.text = this.getErrorMessage(err);
         this.isLoading = false;
         this.scrollToBottom();
       }
@@ -74,7 +71,6 @@ export class ChatComponent implements OnInit, OnDestroy {
     if (!text) {
       targetMessage.isStreaming = false;
       targetMessage.text = 'No response from backend.';
-      this.persistMessages();
       this.isLoading = false;
       return;
     }
@@ -95,7 +91,6 @@ export class ChatComponent implements OnInit, OnDestroy {
       if (index >= text.length) {
         targetMessage.isStreaming = false;
         this.stopStreaming();
-        this.persistMessages();
         this.isLoading = false;
         this.scrollToBottom();
       }
@@ -109,32 +104,6 @@ export class ChatComponent implements OnInit, OnDestroy {
     }
   }
 
-  private persistMessages(): void {
-    localStorage.setItem(this.storageKey, JSON.stringify(this.messages));
-  }
-
-  private restoreMessages(): void {
-    const raw = localStorage.getItem(this.storageKey);
-    if (!raw) return;
-
-    try {
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return;
-
-      this.messages = parsed.filter((item): item is ChatMessage => {
-        const role = item?.role;
-        const text = item?.text;
-        return (role === 'user' || role === 'ai') && typeof text === 'string';
-      }).map((message) => ({
-        role: message.role,
-        text: message.role === 'ai' ? this.normalizeAIText(message.text) : message.text,
-        isStreaming: false
-      }));
-    } catch {
-      localStorage.removeItem(this.storageKey);
-    }
-  }
-
   private normalizeAIText(text: string): string {
     return (text || '')
       .replace(/\r/g, '')
@@ -144,5 +113,27 @@ export class ChatComponent implements OnInit, OnDestroy {
       .replace(/`{1,3}/g, '')
       .replace(/\n{3,}/g, '\n\n')
       .trim();
+  }
+
+  private getErrorMessage(err: HttpErrorResponse): string {
+    if (err.status === 0) {
+      return 'Could not reach n8n webhooks. Restart ng serve and ensure either workflow is Active (/webhook/chat) or Test mode is listening (/webhook-test/chat).';
+    }
+
+    if (err.status === 404) {
+      return 'Webhook-test route not found. Open the n8n workflow and click "Listen for Test Event", then retry.';
+    }
+
+    const backendError = typeof err.error?.error === 'string'
+      ? err.error.error
+      : typeof err.error?.message === 'string'
+        ? err.error.message
+        : '';
+
+    if (backendError) {
+      return `Request failed (${err.status}): ${backendError}`;
+    }
+
+    return `Request failed (${err.status}${err.statusText ? ` ${err.statusText}` : ''}).`;
   }
 }
